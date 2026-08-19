@@ -7,4 +7,11 @@ describe('Discord calendar message', () => {
     expect((payload.embeds?.[0] as { data?: { title?: string } }).data?.title).toContain('우리 모임 달력');
     expect(payload.components?.[0]).toBeDefined();
   });
+
+  it('renders a monthly grid with weekday headers and event titles', () => {
+    const payload = renderCalendarMessage({ name: '커뮤니티 달력', timezone: 'Asia/Seoul', language: 'ko' }, [{ id: '1', title: '정기모임', start: '2026-08-03T18:00:00+09:00', color: '#f87575', label: '전체 공개' }], 'https://calendar.example.com', 2026, 8);
+    const description = (payload.embeds?.[0] as { data?: { description?: string } }).data?.description || '';
+    expect(description).toContain('일  월  화  수  목  금  토');
+    expect(description).toContain('정기모임');
+  });
 });

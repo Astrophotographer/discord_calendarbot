@@ -1,6 +1,6 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, EmbedBuilder, GatewayIntentBits, REST, Routes, SlashCommandBuilder, type APIEmbedField } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, EmbedBuilder, GatewayIntentBits, REST, Routes, SlashCommandBuilder } from 'discord.js';
 import type { CalendarEvent } from './domain/events.js';
-import type { CalendarSettings } from './domain/calendar.js';
+import { buildMonthGrid, type CalendarSettings } from './domain/calendar.js';
 import { CalendarRepository } from './storage/database.js';
 
 export type CalendarMessagePayload = {
@@ -8,9 +8,13 @@ export type CalendarMessagePayload = {
   components: ActionRowBuilder<ButtonBuilder>[];
 };
 
-export function renderCalendarMessage(settings: CalendarSettings, events: CalendarEvent[], publicUrl: string): CalendarMessagePayload {
-  const fields: APIEmbedField[] = events.slice(0, 12).map((event) => ({ name: event.start.slice(0, 16).replace('T', ' '), value: `${event.title}`, inline: true }));
-  const embed = new EmbedBuilder().setColor('#ef6d5c').setTitle(`📅 ${settings.name}`).setDescription('이번 달 일정을 한눈에 확인하세요. 날짜를 자세히 관리하려면 웹 캘린더를 열어주세요.').addFields(fields.length ? fields : [{ name: '등록된 일정이 없습니다', value: '웹 캘린더에서 첫 일정을 추가해보세요.' }]).setFooter({ text: '달력봇 · Asia/Seoul' });
+export function renderCalendarMessage(settings: CalendarSettings, events: CalendarEvent[], publicUrl: string, year = new Date().getFullYear(), month = new Date().getMonth() + 1): CalendarMessagePayload {
+  const days = buildMonthGrid(year, month, events); const headers = '일  월  화  수  목  금  토'; const rows = [];
+  for (let index = 0; index < days.length; index += 7) {
+    rows.push(days.slice(index, index + 7).map((day) => { const title = day.events[0]?.title?.slice(0, 6) || ''; const label = title ? ` ${title}` : ''; return `${day.currentMonth ? String(day.day).padStart(2, ' ') : '  '}${label}`.padEnd(10, ' '); }).join('│'));
+  }
+  const grid = `\`\`\`\n${headers}\n${rows.join('\n')}\n\`\`\``;
+  const embed = new EmbedBuilder().setColor('#ef6d5c').setTitle(`📅 ${settings.name} · ${year}년 ${month}월`).setDescription(`${grid}\n일정을 자세히 관리하려면 웹 캘린더를 열어주세요.`).setFooter({ text: '달력봇 · Asia/Seoul' });
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setLabel('📅 월간 캘린더 열기').setStyle(ButtonStyle.Link).setURL(publicUrl));
   return { embeds: [embed], components: [row] };
 }
@@ -32,6 +36,10 @@ export async function startDiscordBot(): Promise<void> {
     if (!interaction.isChatInputCommand() || interaction.commandName !== 'calendar' || !interaction.guildId) return;
     const subcommand = interaction.options.getSubcommand();
     const settings = repository.getSettings(interaction.guildId);
+    const now = new Date();
+    const from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    const next = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1));
+    const currentEvents = repository.listEvents(interaction.guildId, from, next.toISOString().slice(0, 10));
     if (subcommand === 'name') {
       const name = interaction.options.getString('value', true);
       const updated = repository.updateSettings(interaction.guildId, { ...settings, name });
@@ -42,13 +50,10 @@ export async function startDiscordBot(): Promise<void> {
       const name = interaction.options.getString('name') || settings.name;
       const updated = repository.updateSettings(interaction.guildId, { ...settings, name });
       const url = `${process.env.PUBLIC_URL || 'http://localhost:3000/?server=' + interaction.guildId}`.replace('demo-server', interaction.guildId);
-      await interaction.reply(renderCalendarMessage(updated, [], url));
+      await interaction.reply(renderCalendarMessage(updated, currentEvents, url, now.getFullYear(), now.getMonth() + 1));
       return;
     }
-    const now = new Date();
-    const from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-    const next = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1));
-    await interaction.reply(renderCalendarMessage(settings, repository.listEvents(interaction.guildId, from, next.toISOString().slice(0, 10)), `${process.env.PUBLIC_URL || 'http://localhost:3000'}?server=${interaction.guildId}`));
+    await interaction.reply(renderCalendarMessage(settings, currentEvents, `${process.env.PUBLIC_URL || 'http://localhost:3000'}?server=${interaction.guildId}`, now.getFullYear(), now.getMonth() + 1));
   });
   client.once('ready', () => console.log(`달력봇 로그인: ${client.user?.tag}`)); await client.login(token);
 }

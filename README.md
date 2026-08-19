@@ -33,6 +33,19 @@ npm run dev
 
 현재 명령어 등록과 메시지 payload 생성까지 포함되어 있으며, 서버별 저장소와 실제 slash-command interaction 연결은 다음 연결 단계에서 마무리합니다. 토큰은 채팅이나 Git에 올리지 마세요.
 
+## Docker로 실행
+
+DGX Spark 같은 ARM64 Linux 장비에서는 Docker Compose로 웹 서버와 봇을 함께 실행할 수 있습니다.
+
+```bash
+cp .env.example .env
+# .env에 새로 발급한 Discord 토큰과 Application ID 입력
+docker compose up -d --build
+docker compose logs -f bot
+```
+
+웹 서버는 `3000` 포트로 실행되고, 봇은 `restart: unless-stopped` 설정으로 장비가 재부팅되어도 자동 재시작됩니다. 기존에 채팅에 노출된 토큰은 사용하지 말고 Discord Developer Portal에서 반드시 새 토큰을 발급하세요.
+
 ## 다음 단계
 
 - Discord 로그인 및 서버별 권한
