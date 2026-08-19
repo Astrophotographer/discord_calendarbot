@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderCalendarMessage } from './discord-bot.js';
+import { createPoll } from './domain/polls.js';
+import { renderPollMessage } from './discord-bot.js';
 
 describe('Discord calendar message', () => {
   it('uses the configured calendar name and web button', () => {
@@ -13,5 +15,15 @@ describe('Discord calendar message', () => {
     const description = (payload.embeds?.[0] as { data?: { description?: string } }).data?.description || '';
     expect(description).toContain('일  월  화  수  목  금  토');
     expect(description).toContain('정기모임');
+  });
+
+  it('renders poll date buttons and an approval button', () => {
+    const poll = createPoll('정기모임', ['2026-08-20', '2026-08-21']);
+    const payload = renderPollMessage(poll);
+    const buttons = payload.components.flatMap((row) => row.components);
+
+    expect(buttons).toHaveLength(3);
+    expect(buttons.some((button) => (button.data as { custom_id?: string }).custom_id === `poll:vote:${poll.id}:2026-08-20`)).toBe(true);
+    expect(buttons.some((button) => (button.data as { custom_id?: string }).custom_id === `poll:approve:${poll.id}`)).toBe(true);
   });
 });

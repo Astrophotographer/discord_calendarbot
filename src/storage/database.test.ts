@@ -13,4 +13,14 @@ describe('CalendarRepository', () => {
     repository.deleteEvent('server-1', event.id);
     expect(repository.listEvents('server-1', '2026-08-01', '2026-08-31')).toHaveLength(0);
   });
+
+  it('promotes an approved poll date into a calendar event', () => {
+    const repository = new CalendarRepository(':memory:');
+    const poll = repository.createPoll('정기모임', ['2026-08-20', '2026-08-21'], 'server-1');
+    repository.votePoll(poll.id, '2026-08-21', 'member-1', 'server-1');
+    const event = repository.approvePoll(poll.id, '2026-08-21', 'server-1');
+
+    expect(event.title).toBe('정기모임');
+    expect(repository.listEvents('server-1', '2026-08-01', '2026-09-01')).toHaveLength(1);
+  });
 });

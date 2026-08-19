@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { validateCalendarName, type CalendarSettings } from '../domain/calendar.js';
 import { normalizeEventInput, type CalendarEvent, type EventInput } from '../domain/events.js';
+import { approvePoll as approvePollDomain, createPoll as createPollDomain, recordVote, type CalendarPoll } from '../domain/polls.js';
 
 type EventRow = CalendarEvent;
 
@@ -27,6 +28,14 @@ export class CalendarRepository {
         color TEXT NOT NULL,
         description TEXT,
         label TEXT NOT NULL DEFAULT '전체 공개'
+      );
+      CREATE TABLE IF NOT EXISTS polls (
+        id TEXT PRIMARY KEY,
+        server_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        options_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        approved_date TEXT
       );
     `);
     try { this.db.exec("ALTER TABLE calendar_settings ADD COLUMN language TEXT NOT NULL DEFAULT 'ko'"); } catch { /* Existing databases already have the column. */ }
@@ -69,5 +78,31 @@ export class CalendarRepository {
 
   deleteEvent(serverId: string, id: string): void {
     this.db.prepare('DELETE FROM events WHERE id = ? AND server_id = ?').run(id, serverId);
+  }
+
+  createPoll(title: string, dates: string[], serverId: string): CalendarPoll {
+    const poll = createPollDomain(title, dates);
+    this.db.prepare('INSERT INTO polls (id, server_id, title, options_json, status) VALUES (?, ?, ?, ?, ?)').run(poll.id, serverId, poll.title, JSON.stringify(poll.options), poll.status);
+    return poll;
+  }
+
+  getPoll(serverId: string, id: string): CalendarPoll {
+    const row = this.db.prepare('SELECT id, title, options_json, status, approved_date FROM polls WHERE id = ? AND server_id = ?').get(id, serverId) as { id: string; title: string; options_json: string; status: CalendarPoll['status']; approved_date?: string } | undefined;
+    if (!row) throw new Error('Poll not found');
+    return { id: row.id, title: row.title, options: JSON.parse(row.options_json) as CalendarPoll['options'], status: row.status, approvedDate: row.approved_date || undefined };
+  }
+
+  votePoll(id: string, date: string, memberId: string, serverId = ''): CalendarPoll {
+    const poll = this.getPoll(serverId, id);
+    const updated = recordVote(poll, memberId, date);
+    this.db.prepare('UPDATE polls SET options_json = ? WHERE id = ?').run(JSON.stringify(updated.options), id);
+    return updated;
+  }
+
+  approvePoll(id: string, date: string, serverId: string): CalendarEvent {
+    const poll = this.getPoll(serverId, id);
+    const approved = approvePollDomain(poll, date);
+    this.db.prepare('UPDATE polls SET options_json = ?, status = ?, approved_date = ? WHERE id = ? AND server_id = ?').run(JSON.stringify(approved.options), approved.status, date, id, serverId);
+    return this.createEvent(serverId, { title: approved.title, start: `${date}T10:00:00+09:00`, label: '투표 승인', color: '#6d91e8' });
   }
 }
