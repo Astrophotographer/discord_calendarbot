@@ -1,0 +1,30 @@
+{
+  "name": "dalryeokbot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Discord monthly calendar bot with a web editor",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "bot": "RUN_DISCORD_BOT=true tsx src/discord-bot.ts",
+    "test": "vitest run",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1",
+    "discord.js": "^14.21.0",
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.15.21",
+    "@types/supertest": "^6.0.3",
+    "jsdom": "^26.1.0",
+    "supertest": "^7.1.1",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}
