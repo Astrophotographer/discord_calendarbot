@@ -11,14 +11,30 @@ export type CalendarMessagePayload = {
 
 export type PollMessagePayload = CalendarMessagePayload;
 
+function calendarUrl(serverId: string): string {
+  const base = process.env.PUBLIC_URL || 'http://localhost:3000';
+  return base.includes('server=') ? base.replace(/server=[^&]+/, `server=${serverId}`) : `${base}?server=${serverId}`;
+}
+
 export function renderCalendarMessage(settings: CalendarSettings, events: CalendarEvent[], publicUrl: string, year = new Date().getFullYear(), month = new Date().getMonth() + 1): CalendarMessagePayload {
-  const days = buildMonthGrid(year, month, events); const headers = '일  월  화  수  목  금  토'; const rows = [];
+  const days = buildMonthGrid(year, month, events);
+  const headers = '| 일 | 월 | 화 | 수 | 목 | 금 | 토 |';
+  const divider = '|---|---|---|---|---|---|---|';
+  const rows = [];
   for (let index = 0; index < days.length; index += 7) {
-    rows.push(days.slice(index, index + 7).map((day) => { const title = day.events[0]?.title?.slice(0, 6) || ''; const label = title ? ` ${title}` : ''; return `${day.currentMonth ? String(day.day).padStart(2, ' ') : '  '}${label}`.padEnd(10, ' '); }).join('│'));
+    rows.push(`| ${days.slice(index, index + 7).map((day) => {
+      if (!day.currentMonth) return '';
+      const eventText = day.events.map((event) => `${event.color === '#39b9ad' ? '🟢' : event.color === '#6d91e8' ? '🔵' : event.color === '#f2bd55' ? '🟡' : event.color === '#9b7bd4' ? '🟣' : '🔴'} ${event.title.slice(0, 8)}`).join('<br>');
+      return `${day.day}${eventText ? `<br>${eventText}` : ''}`;
+    }).join(' | ')} |`);
   }
-  const grid = `\`\`\`\n${headers}\n${rows.join('\n')}\n\`\`\``;
-  const embed = new EmbedBuilder().setColor('#ef6d5c').setTitle(`📅 ${settings.name} · ${year}년 ${month}월`).setDescription(`${grid}\n일정을 자세히 관리하려면 웹 캘린더를 열어주세요.`).setFooter({ text: '달력봇 · Asia/Seoul' });
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setLabel('📅 월간 캘린더 열기').setStyle(ButtonStyle.Link).setURL(publicUrl));
+  const grid = [headers, divider, ...rows].join('\n');
+  const embed = new EmbedBuilder().setColor('#ef6d5c').setTitle(`📅 ${settings.name}`).setDescription(`**${year}년 ${month}월**\n\n${grid}`).setFooter({ text: '달력봇 · 색상 점은 일정 라벨을 나타냅니다' });
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`calendar:prev:${year}:${month}`).setLabel('◀ 이전 달').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setLabel('📅 월간 캘린더 열기').setStyle(ButtonStyle.Link).setURL(publicUrl),
+    new ButtonBuilder().setCustomId(`calendar:next:${year}:${month}`).setLabel('다음 달 ▶').setStyle(ButtonStyle.Secondary),
+  );
   return { embeds: [embed], components: [row] };
 }
 
@@ -47,6 +63,17 @@ export async function startDiscordBot(): Promise<void> {
   const client = createDiscordClient();
   client.on('interactionCreate', async (interaction) => {
     if (!interaction.guildId) return;
+    if (interaction.isButton() && interaction.customId.startsWith('calendar:')) {
+      const [, direction, rawYear, rawMonth] = interaction.customId.split(':');
+      const current = new Date(Date.UTC(Number(rawYear), Number(rawMonth) - 1 + (direction === 'next' ? 1 : -1), 1));
+      const year = current.getUTCFullYear();
+      const month = current.getUTCMonth() + 1;
+      const from = `${year}-${String(month).padStart(2, '0')}-01`;
+      const next = new Date(Date.UTC(year, month, 1));
+      const events = repository.listEvents(interaction.guildId, from, next.toISOString().slice(0, 10));
+      await interaction.update(renderCalendarMessage(repository.getSettings(interaction.guildId), events, calendarUrl(interaction.guildId), year, month));
+      return;
+    }
     if (interaction.isButton() && interaction.customId.startsWith('poll:')) {
       const [, action, pollId, date] = interaction.customId.split(':');
       try {
@@ -71,7 +98,7 @@ export async function startDiscordBot(): Promise<void> {
             const from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
             const next = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1));
             const events = repository.listEvents(interaction.guildId, from, next.toISOString().slice(0, 10));
-            const url = `${process.env.PUBLIC_URL || 'http://localhost:3000'}?server=${interaction.guildId}`;
+            const url = calendarUrl(interaction.guildId);
             await interaction.channel.send(renderCalendarMessage(settings, events, url, now.getFullYear(), now.getMonth() + 1));
           }
         }
@@ -98,7 +125,7 @@ export async function startDiscordBot(): Promise<void> {
     if (subcommand === 'setup') {
       const name = interaction.options.getString('name') || settings.name;
       const updated = repository.updateSettings(interaction.guildId, { ...settings, name });
-      const url = `${process.env.PUBLIC_URL || 'http://localhost:3000/?server=' + interaction.guildId}`.replace('demo-server', interaction.guildId);
+      const url = calendarUrl(interaction.guildId);
       await interaction.reply(renderCalendarMessage(updated, currentEvents, url, now.getFullYear(), now.getMonth() + 1));
       return;
     }
@@ -113,7 +140,7 @@ export async function startDiscordBot(): Promise<void> {
       }
       return;
     }
-    await interaction.reply(renderCalendarMessage(settings, currentEvents, `${process.env.PUBLIC_URL || 'http://localhost:3000'}?server=${interaction.guildId}`, now.getFullYear(), now.getMonth() + 1));
+    await interaction.reply(renderCalendarMessage(settings, currentEvents, calendarUrl(interaction.guildId), now.getFullYear(), now.getMonth() + 1));
   });
   client.once('ready', () => console.log(`달력봇 로그인: ${client.user?.tag}`)); await client.login(token);
 }
